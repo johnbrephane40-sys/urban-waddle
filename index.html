@@ -1,0 +1,105 @@
+# Megawatt Ingenieria Ltd — Business Dashboard
+
+## 📁 Project Structure
+```
+megawatt/
+├── index.html          ← Main dashboard (all panels)
+├── login.html          ← Login / Register / Password reset
+├── js/
+│   └── supabase.js     ← All backend functions (Supabase client)
+├── supabase_schema.sql ← Full database schema — run this first
+└── README.md
+```
+
+---
+
+## 🚀 Setup in 5 Steps
+
+### Step 1 — Create a Supabase Project
+1. Go to https://supabase.com and sign up (free)
+2. Click **New Project** — name it "megawatt"
+3. Choose a strong database password and save it
+4. Wait ~2 minutes for the project to provision
+
+### Step 2 — Run the Database Schema
+1. In your Supabase dashboard, go to **SQL Editor**
+2. Click **New Query**
+3. Paste the entire contents of `supabase_schema.sql`
+4. Click **Run** — all tables, policies and triggers will be created
+
+### Step 3 — Add Your Supabase Keys
+1. In Supabase, go to **Project Settings → API**
+2. Copy your **Project URL** and **anon/public key**
+3. Open `js/supabase.js` and replace:
+   ```js
+   const SUPABASE_URL = 'YOUR_SUPABASE_URL';
+   const SUPABASE_ANON_KEY = 'YOUR_SUPABASE_ANON_KEY';
+   ```
+
+### Step 4 — Enable Email Auth
+1. In Supabase, go to **Authentication → Providers**
+2. Make sure **Email** is enabled
+3. Under **Authentication → Settings**, set your Site URL to your deployed URL
+
+### Step 5 — Deploy
+**Option A — Netlify (easiest):**
+1. Go to https://netlify.com → New Site → Deploy manually
+2. Drag your `megawatt/` folder into Netlify
+3. Done! Your site is live at a `.netlify.app` URL
+
+**Option B — Vercel:**
+1. Push this folder to GitHub
+2. Connect repo to Vercel at https://vercel.com
+3. Deploy — zero config needed
+
+**Option C — Your own hosting:**
+1. Upload all files to your web server via FTP/cPanel
+2. Point `dashboard.megawattlimited.com` to the folder
+
+---
+
+## 👤 User Roles
+
+| Role       | Access |
+|------------|--------|
+| `admin`    | Full access — all panels including Staff management |
+| `staff`    | Customers, Products, Quotes, Orders, Payments, Reports |
+| `customer` | Can view their own orders and quotations only |
+
+To create your first admin user:
+1. Register via `login.html`
+2. In Supabase → **Table Editor → profiles** → find your user
+3. Change `role` from `customer` to `admin`
+
+---
+
+## 🗄️ Database Tables
+
+| Table             | Purpose |
+|-------------------|---------|
+| `profiles`        | All users (staff + customers), linked to Supabase Auth |
+| `customers`       | Customer CRM records |
+| `products`        | Solar product catalog with stock levels |
+| `quotations`      | Quotes with line items |
+| `quotation_items` | Individual lines on each quote |
+| `orders`          | Orders converted from quotes |
+| `order_items`     | Individual lines on each order |
+| `payments`        | Payment records linked to orders |
+| `activity_log`    | Audit trail of all actions |
+
+---
+
+## 🌐 Custom Domain
+To use `portal.megawattlimited.com`:
+1. Go to your domain registrar (e.g. Safaricom, Kenya Domain)
+2. Add a CNAME record: `portal → your-netlify-or-vercel-url`
+3. In Netlify/Vercel, add the custom domain and enable HTTPS
+
+---
+
+## 📞 Support
+Megawatt Ingenieria Ltd
+- 📍 8 Kabarnet Lane, off Kabarnet Road, Ngong Road, Nairobi
+- 📞 +254 740 555 550 | +254 722 552 270
+- 📧 info@megawattlimited.com
+- 🌐 www.megawattlimited.com

@@ -1,0 +1,303 @@
+-- ============================================================
+-- MEGAWATT INGENIERIA LTD — SUPABASE DATABASE SCHEMA
+-- Run this in your Supabase SQL Editor to set up all tables
+-- ============================================================
+
+-- Enable UUID extension
+CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
+
+-- ============================================================
+-- PROFILES (linked to Supabase Auth users)
+-- ============================================================
+CREATE TABLE profiles (
+  id UUID REFERENCES auth.users(id) ON DELETE CASCADE PRIMARY KEY,
+  full_name TEXT NOT NULL,
+  email TEXT NOT NULL,
+  role TEXT NOT NULL CHECK (role IN ('admin', 'staff', 'customer')),
+  phone TEXT,
+  location TEXT,
+  department TEXT,
+  avatar_url TEXT,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Auto-create profile on signup
+CREATE OR REPLACE FUNCTION handle_new_user()
+RETURNS TRIGGER AS $$
+BEGIN
+  INSERT INTO profiles (id, full_name, email, role)
+  VALUES (
+    NEW.id,
+    COALESCE(NEW.raw_user_meta_data->>'full_name', 'New User'),
+    NEW.email,
+    COALESCE(NEW.raw_user_meta_data->>'role', 'customer')
+  );
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER;
+
+CREATE TRIGGER on_auth_user_created
+  AFTER INSERT ON auth.users
+  FOR EACH ROW EXECUTE FUNCTION handle_new_user();
+
+-- ============================================================
+-- CUSTOMERS
+-- ============================================================
+CREATE TABLE customers (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  name TEXT NOT NULL,
+  email TEXT UNIQUE,
+  phone TEXT,
+  company TEXT,
+  type TEXT CHECK (type IN ('residential', 'commercial', 'industrial', 'government', 'institution')) DEFAULT 'residential',
+  location TEXT,
+  county TEXT,
+  notes TEXT,
+  user_id UUID REFERENCES profiles(id),
+  created_by UUID REFERENCES profiles(id),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ============================================================
+-- PRODUCTS (Solar Catalog)
+-- ============================================================
+CREATE TABLE products (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT,
+  category TEXT CHECK (category IN ('solar_panel', 'battery', 'inverter', 'controller', 'mounting', 'cable', 'lighting', 'accessory', 'service')) NOT NULL,
+  brand TEXT,
+  model TEXT,
+  unit_price DECIMAL(12,2) NOT NULL,
+  unit TEXT DEFAULT 'unit',
+  stock_quantity INTEGER DEFAULT 0,
+  low_stock_threshold INTEGER DEFAULT 5,
+  sku TEXT UNIQUE,
+  image_url TEXT,
+  specifications JSONB,
+  is_active BOOLEAN DEFAULT TRUE,
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ============================================================
+-- QUOTATIONS
+-- ============================================================
+CREATE TABLE quotations (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  quote_number TEXT UNIQUE NOT NULL,
+  customer_id UUID REFERENCES customers(id),
+  customer_name TEXT NOT NULL,
+  customer_email TEXT,
+  project_type TEXT,
+  location TEXT,
+  status TEXT CHECK (status IN ('draft', 'sent', 'accepted', 'rejected', 'expired')) DEFAULT 'draft',
+  subtotal DECIMAL(12,2) DEFAULT 0,
+  vat_rate DECIMAL(5,2) DEFAULT 16.00,
+  vat_amount DECIMAL(12,2) DEFAULT 0,
+  total DECIMAL(12,2) DEFAULT 0,
+  valid_until DATE,
+  notes TEXT,
+  terms TEXT,
+  created_by UUID REFERENCES profiles(id),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ============================================================
+-- QUOTATION LINE ITEMS
+-- ============================================================
+CREATE TABLE quotation_items (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  quotation_id UUID REFERENCES quotations(id) ON DELETE CASCADE,
+  product_id UUID REFERENCES products(id),
+  description TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  unit_price DECIMAL(12,2) NOT NULL,
+  total DECIMAL(12,2) GENERATED ALWAYS AS (quantity * unit_price) STORED,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ============================================================
+-- ORDERS
+-- ============================================================
+CREATE TABLE orders (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  order_number TEXT UNIQUE NOT NULL,
+  quotation_id UUID REFERENCES quotations(id),
+  customer_id UUID REFERENCES customers(id),
+  customer_name TEXT NOT NULL,
+  status TEXT CHECK (status IN ('pending', 'processing', 'shipped', 'delivered', 'cancelled')) DEFAULT 'pending',
+  payment_status TEXT CHECK (payment_status IN ('unpaid', 'partial', 'paid')) DEFAULT 'unpaid',
+  subtotal DECIMAL(12,2) DEFAULT 0,
+  vat_amount DECIMAL(12,2) DEFAULT 0,
+  total DECIMAL(12,2) DEFAULT 0,
+  amount_paid DECIMAL(12,2) DEFAULT 0,
+  delivery_address TEXT,
+  delivery_date DATE,
+  notes TEXT,
+  assigned_to UUID REFERENCES profiles(id),
+  created_by UUID REFERENCES profiles(id),
+  created_at TIMESTAMPTZ DEFAULT NOW(),
+  updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ============================================================
+-- ORDER LINE ITEMS
+-- ============================================================
+CREATE TABLE order_items (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  order_id UUID REFERENCES orders(id) ON DELETE CASCADE,
+  product_id UUID REFERENCES products(id),
+  description TEXT NOT NULL,
+  quantity INTEGER NOT NULL DEFAULT 1,
+  unit_price DECIMAL(12,2) NOT NULL,
+  total DECIMAL(12,2) GENERATED ALWAYS AS (quantity * unit_price) STORED,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ============================================================
+-- PAYMENTS
+-- ============================================================
+CREATE TABLE payments (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  order_id UUID REFERENCES orders(id),
+  customer_id UUID REFERENCES customers(id),
+  amount DECIMAL(12,2) NOT NULL,
+  method TEXT CHECK (method IN ('mpesa', 'bank_transfer', 'cash', 'cheque', 'card')) NOT NULL,
+  reference TEXT,
+  notes TEXT,
+  recorded_by UUID REFERENCES profiles(id),
+  paid_at TIMESTAMPTZ DEFAULT NOW(),
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ============================================================
+-- ACTIVITY LOG
+-- ============================================================
+CREATE TABLE activity_log (
+  id UUID DEFAULT uuid_generate_v4() PRIMARY KEY,
+  user_id UUID REFERENCES profiles(id),
+  action TEXT NOT NULL,
+  entity_type TEXT,
+  entity_id UUID,
+  details JSONB,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- ============================================================
+-- AUTO-INCREMENT SEQUENCE for Quote & Order Numbers
+-- ============================================================
+CREATE SEQUENCE quote_number_seq START 1000;
+CREATE SEQUENCE order_number_seq START 2000;
+
+CREATE OR REPLACE FUNCTION generate_quote_number()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.quote_number := 'Q-' || LPAD(nextval('quote_number_seq')::TEXT, 4, '0');
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER set_quote_number
+  BEFORE INSERT ON quotations
+  FOR EACH ROW
+  WHEN (NEW.quote_number IS NULL OR NEW.quote_number = '')
+  EXECUTE FUNCTION generate_quote_number();
+
+CREATE OR REPLACE FUNCTION generate_order_number()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.order_number := 'MW-' || LPAD(nextval('order_number_seq')::TEXT, 4, '0');
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER set_order_number
+  BEFORE INSERT ON orders
+  FOR EACH ROW
+  WHEN (NEW.order_number IS NULL OR NEW.order_number = '')
+  EXECUTE FUNCTION generate_order_number();
+
+-- ============================================================
+-- ROW LEVEL SECURITY (RLS)
+-- ============================================================
+ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE customers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE products ENABLE ROW LEVEL SECURITY;
+ALTER TABLE quotations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE quotation_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE orders ENABLE ROW LEVEL SECURITY;
+ALTER TABLE order_items ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE activity_log ENABLE ROW LEVEL SECURITY;
+
+-- Profiles: users see own profile; admins/staff see all
+CREATE POLICY "Users can view own profile" ON profiles FOR SELECT USING (auth.uid() = id);
+CREATE POLICY "Staff and admin view all profiles" ON profiles FOR SELECT USING (
+  EXISTS (SELECT 1 FROM profiles WHERE id = auth.uid() AND role IN ('admin','staff'))
+);
+CREATE POLICY "Users update own profile" ON profiles FOR UPDATE USING (auth.uid() = id);
+
+-- Products: everyone can view; only staff/admin can edit
+CREATE POLICY "Anyone can view active products" ON products FOR SELECT USING (is_active = TRUE);
+CREATE POLICY "Staff can manage products" ON products FOR ALL USING (
+  EXISTS (SELECT 1 FROM profiles WHERE id = auth.uid() AND role IN ('admin','staff'))
+);
+
+-- Customers: staff/admin manage all; customers view own
+CREATE POLICY "Staff manage customers" ON customers FOR ALL USING (
+  EXISTS (SELECT 1 FROM profiles WHERE id = auth.uid() AND role IN ('admin','staff'))
+);
+CREATE POLICY "Customers view own record" ON customers FOR SELECT USING (user_id = auth.uid());
+
+-- Quotations: staff/admin manage all; customers view own
+CREATE POLICY "Staff manage quotations" ON quotations FOR ALL USING (
+  EXISTS (SELECT 1 FROM profiles WHERE id = auth.uid() AND role IN ('admin','staff'))
+);
+CREATE POLICY "Customers view own quotations" ON quotations FOR SELECT USING (
+  EXISTS (SELECT 1 FROM customers WHERE id = customer_id AND user_id = auth.uid())
+);
+
+-- Orders: staff/admin manage all; customers view own
+CREATE POLICY "Staff manage orders" ON orders FOR ALL USING (
+  EXISTS (SELECT 1 FROM profiles WHERE id = auth.uid() AND role IN ('admin','staff'))
+);
+CREATE POLICY "Customers view own orders" ON orders FOR SELECT USING (
+  EXISTS (SELECT 1 FROM customers WHERE id = customer_id AND user_id = auth.uid())
+);
+
+-- Payments: staff/admin only
+CREATE POLICY "Staff manage payments" ON payments FOR ALL USING (
+  EXISTS (SELECT 1 FROM profiles WHERE id = auth.uid() AND role IN ('admin','staff'))
+);
+
+-- ============================================================
+-- USEFUL VIEWS
+-- ============================================================
+CREATE VIEW order_summary AS
+SELECT
+  o.id, o.order_number, o.customer_name, o.status, o.payment_status,
+  o.total, o.amount_paid, (o.total - o.amount_paid) AS balance,
+  o.created_at, p.full_name AS assigned_to_name
+FROM orders o
+LEFT JOIN profiles p ON p.id = o.assigned_to;
+
+CREATE VIEW revenue_by_month AS
+SELECT
+  DATE_TRUNC('month', created_at) AS month,
+  SUM(total) AS revenue,
+  COUNT(*) AS order_count
+FROM orders
+WHERE status != 'cancelled'
+GROUP BY 1
+ORDER BY 1;
+
+-- ============================================================
+-- DONE! Next steps:
+-- 1. Copy your Supabase URL and anon key into js/supabase.js
+-- 2. Enable Email auth in Supabase Auth settings
+-- 3. Run this schema in Supabase SQL Editor
+-- ============================================================
